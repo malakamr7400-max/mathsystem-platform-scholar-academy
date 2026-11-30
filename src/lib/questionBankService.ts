@@ -1960,15 +1960,19 @@ export const questionBankService = {
             .eq('question_id', targetQId)
           if (previousChoiceError) throw previousChoiceError
 
-          const val = question.numericAnswer !== undefined && question.numericAnswer !== ''
-            ? (isNaN(Number(question.numericAnswer)) ? question.numericAnswer : Number(question.numericAnswer))
-            : 0
+          const val = question.gridAnswerKind === 'text'
+            ? String(question.numericAnswer ?? '')
+            : question.numericAnswer !== undefined && question.numericAnswer !== ''
+              ? (isNaN(Number(question.numericAnswer)) ? question.numericAnswer : Number(question.numericAnswer))
+              : 0
 
           const { error: ansError } = await supabase.from('question_correct_answers').insert({
             question_id: targetQId,
             answer_data: {
               value: val,
-              tolerance: Number(question.numericTolerance) || 0,
+              tolerance: question.gridAnswerKind === 'text' ? 0 : Number(question.numericTolerance) || 0,
+              gridAnswerKind: question.gridAnswerKind === 'text' ? 'text' : 'numeric',
+              numericAlternateAnswers: question.numericAlternateAnswers ?? [],
             },
           })
           if (ansError) throw ansError
@@ -2245,11 +2249,17 @@ export const questionBankService = {
 
         let numericAnswer = existingLocal?.numericAnswer || ''
         let numericTolerance = existingLocal?.numericTolerance || '0'
+        let gridAnswerKind: QuestionBankItem['gridAnswerKind']
+        let numericAlternateAnswers: string[] = []
         if (Array.isArray(row.question_correct_answers) && row.question_correct_answers.length > 0) {
           const ans = row.question_correct_answers[0]?.answer_data
           if (ans) {
             numericAnswer = String(ans.value ?? '')
             numericTolerance = String(ans.tolerance ?? '0')
+            gridAnswerKind = ans.gridAnswerKind === 'text' ? 'text' : 'numeric'
+            numericAlternateAnswers = Array.isArray(ans.numericAlternateAnswers)
+              ? ans.numericAlternateAnswers.filter((value: unknown): value is string => typeof value === 'string')
+              : []
           }
         }
 
@@ -2279,6 +2289,8 @@ export const questionBankService = {
           choices,
           numericAnswer: numericAnswer || undefined,
           numericTolerance: numericTolerance || undefined,
+          gridAnswerKind: questionType === 'grid_in' ? gridAnswerKind : undefined,
+          numericAlternateAnswers: questionType === 'grid_in' ? numericAlternateAnswers : undefined,
           explanation: explanation || existingLocal?.explanation || '',
           createdAt: row.created_at || existingLocal?.createdAt || new Date().toISOString(),
           updatedAt: new Date().toISOString(),
@@ -5061,7 +5073,10 @@ export const questionBankService = {
         imageUrl: item.imageUrl || item.image || item.diagram || '',
         imageCaption: item.imageCaption || item.caption || '',
         choices,
-        numericAnswer: String(item.numericAnswer || item.correct_answer || item.answer || ''),
+        numericAnswer: String(item.numericAnswer ?? item.correct_answer ?? item.answer ?? ''),
+        gridAnswerKind: questionType === 'grid_in' ? (item.gridAnswerKind === 'text' ? 'text' : 'numeric') : undefined,
+        numericAlternateAnswers: questionType === 'grid_in' && Array.isArray(item.numericAlternateAnswers)
+          ? item.numericAlternateAnswers.filter((value: unknown): value is string => typeof value === 'string') : undefined,
         numericTolerance: String(item.numericTolerance || '0'),
         explanation: item.explanation || item.solution || item.derivation || '',
         commonMisconception: item.commonMisconception || item.trap || item.misconception || '',
